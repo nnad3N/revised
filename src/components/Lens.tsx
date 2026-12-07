@@ -1,25 +1,17 @@
-import { createEffect, onSettled } from "solid-js";
-import LensWorker from "../workers/lens.worker?worker";
-import { LENS_SIZE, type LensState, lensStore, setLensStore } from "../state";
+import { createEffect, createMemo, createSignal, onSettled } from "solid-js";
+import { type LensId, type LensState, lensStore, setLensStore } from "../state";
+import { clamp, createKeyboardController, createLensWorker } from "./lensRuntime";
 
-const MAX_DPR = 1.5;
 const LENS_SIZE_MIN = 0.1;
 const LENS_SIZE_MAX = 0.4;
 const WHEEL_SENSITIVITY = 0.0002;
 const PINCH_WHEEL_SENSITIVITY = 0.004;
-const LENS_BEZEL = 0.012;
-const LENS_ZOOM = 1.5;
-const LENS_REFRACTION = 0.01;
-const HOVER_LIGHT_ANGLE = (Math.PI * 5) / 180;
-const LIGHT_ROTATE_DURATION = 250;
 const KEYBOARD_MOVE_SPEED = 0.42;
 const KEYBOARD_RESIZE_SPEED = 0.24;
-const KEYBOARD_NUDGE_DURATION = 1 / 40;
-const KEYBOARD_MAX_FRAME_DURATION = 1 / 20;
 const DRAG_THRESHOLD_PX = 6;
 
 type LensProps = {
-  id: string;
+  id: LensId;
   textureSrc: string;
 };
 
@@ -28,241 +20,105 @@ type Point = {
   y: number;
 };
 
-type KeyboardAction =
-  "move-up" | "move-down" | "move-left" | "move-right" | "grow" | "shrink";
-
-type Context = {
-  root: HTMLDivElement | undefined;
-  canvas: HTMLCanvasElement | undefined;
-  handle: HTMLButtonElement | undefined;
-  worker: Worker | null;
-  dragOffset: Point;
-  activePointerId: number | null;
-  pointerDownPos: Point;
-  pointerMoved: boolean;
-  pickedUpOnThisDown: boolean;
-  pinchedInGesture: boolean;
-  touches: Map<number, Point>;
-  pinchDistance: number;
-  pinchLensSize: number;
-  pressFrame: number | null;
-  lightFrame: number | null;
-  keyboardActions: Set<KeyboardAction>;
-  keyboardFrame: number | null;
-  keyboardLastTime: number;
-};
-
-const clamp = (value: number, { min, max }: { min: number; max: number }) =>
-  Math.min(Math.max(value, min), max);
+type PointerGesture =
+  | { kind: "idle" }
+  | {
+      kind: "pressed";
+      pointerId: number;
+      downPos: Point;
+      moved: boolean;
+      canDropOnUp: boolean;
+    }
+  | {
+      kind: "pinching";
+      initialDistance: number;
+      initialLensSize: number;
+    };
 
 const distanceBetween = ({ from, to }: { from: Point; to: Point }) =>
   Math.hypot(to.x - from.x, to.y - from.y);
 
-const uniformsFromState = (state: LensState) => ({
-  centerX: state.center.x,
-  centerY: state.center.y,
-  lensSize: state.lensSize,
-  bezelWidth: LENS_BEZEL * (state.lensSize / LENS_SIZE),
-  zoom: LENS_ZOOM * Math.sqrt(state.lensSize / LENS_SIZE),
-  refraction: LENS_REFRACTION,
-  press: state.press,
-  lightAngle: state.lightAngle,
-});
-
-const keyboardActionFromEvent = (
-  event: KeyboardEvent,
-): KeyboardAction | null => {
-  if (event.key === "ArrowUp") return "move-up";
-  if (event.key === "ArrowDown") return "move-down";
-  if (event.key === "ArrowLeft") return "move-left";
-  if (event.key === "ArrowRight") return "move-right";
-  if (event.key === "+" || event.code === "NumpadAdd") return "grow";
-  if (event.key === "-" || event.code === "NumpadSubtract") return "shrink";
-  return null;
-};
-
 export const Lens = (props: LensProps) => {
-  const ctx: Context = {
-    root: undefined,
-    canvas: undefined,
-    handle: undefined,
-    worker: null,
-    dragOffset: { x: 0, y: 0 },
-    activePointerId: null,
-    pointerDownPos: { x: 0, y: 0 },
-    pointerMoved: false,
-    pickedUpOnThisDown: false,
-    pinchedInGesture: false,
-    touches: new Map(),
-    pinchDistance: 0,
-    pinchLensSize: LENS_SIZE,
-    pressFrame: null,
-    lightFrame: null,
-    keyboardActions: new Set(),
-    keyboardFrame: null,
-    keyboardLastTime: 0,
-  };
+  let root: HTMLDivElement | undefined;
+  let canvas: HTMLCanvasElement | undefined;
+  let rootRect: DOMRect | null = null;
+  let worker: ReturnType<typeof createLensWorker> | null = null;
+  let dragOffset: Point = { x: 0, y: 0 };
+  let gesture: PointerGesture = { kind: "idle" };
+  const touches = new Map<number, Point>();
 
-  const lens = () => lensStore.lenses[props.id];
+  const [hovered, setHovered] = createSignal(false);
+  const [focused, setFocused] = createSignal(false);
+  const [keyboardFocused, setKeyboardFocused] = createSignal(false);
+  const [keyboardActive, setKeyboardActive] = createSignal(false);
+
+  const lens = () => lensStore[props.id];
+  const lit = createMemo(() => hovered() || focused());
+  const lifted = createMemo(() => lens().grabbed || keyboardFocused() || keyboardActive());
 
   const update = (fn: (state: LensState) => void) => {
     setLensStore((store) => {
-      fn(store.lenses[props.id]);
+      fn(store[props.id]);
     });
   };
 
-  const centerFromPointer = ({
-    clientX,
-    clientY,
-  }: {
-    clientX: number;
-    clientY: number;
-  }): Point => {
-    const rect = ctx.root!.getBoundingClientRect();
+  const refreshRect = () => {
+    rootRect = root?.getBoundingClientRect() ?? null;
+  };
+
+  const currentRect = () => rootRect ?? root!.getBoundingClientRect();
+
+  const keyboard = createKeyboardController({
+    onActiveChange: setKeyboardActive,
+    onStep: ({ dx, dy, resize, duration }) => {
+      update((state) => {
+        state.center.x = clamp(state.center.x + dx * KEYBOARD_MOVE_SPEED * duration, {
+          min: 0,
+          max: 1,
+        });
+        state.center.y = clamp(state.center.y + dy * KEYBOARD_MOVE_SPEED * duration, {
+          min: 0,
+          max: 1,
+        });
+        state.lensSize = clamp(state.lensSize + resize * KEYBOARD_RESIZE_SPEED * duration, {
+          min: LENS_SIZE_MIN,
+          max: LENS_SIZE_MAX,
+        });
+      });
+    },
+  });
+
+  const centerFromPointer = ({ clientX, clientY }: { clientX: number; clientY: number }): Point => {
+    const rect = currentRect();
     return {
-      x: clamp((clientX - rect.left) / rect.width - ctx.dragOffset.x, {
+      x: clamp((clientX - rect.left) / rect.width - dragOffset.x, {
         min: 0,
         max: 1,
       }),
-      y: clamp((clientY - rect.top) / rect.height - ctx.dragOffset.y, {
+      y: clamp((clientY - rect.top) / rect.height - dragOffset.y, {
         min: 0,
         max: 1,
       }),
     };
   };
 
-  const setDragOffsetFromPointer = ({
-    clientX,
-    clientY,
-  }: {
-    clientX: number;
-    clientY: number;
-  }) => {
-    const rect = ctx.root!.getBoundingClientRect();
+  const setDragOffsetFromPointer = ({ clientX, clientY }: { clientX: number; clientY: number }) => {
+    refreshRect();
+    const rect = currentRect();
     const { center } = lens();
-    ctx.dragOffset = {
+    dragOffset = {
       x: (clientX - rect.left) / rect.width - center.x,
       y: (clientY - rect.top) / rect.height - center.y,
     };
   };
 
-  const animateLightAngle = (target: number) => {
-    if (ctx.lightFrame !== null) cancelAnimationFrame(ctx.lightFrame);
-    const from = lens().lightAngle;
-    if (from === target) {
-      ctx.lightFrame = null;
-      return;
-    }
-
-    const start = performance.now();
-    const tick = (now: number) => {
-      const progress = clamp((now - start) / LIGHT_ROTATE_DURATION, {
-        min: 0,
-        max: 1,
-      });
-      const eased = 0.5 - Math.cos(progress * Math.PI) * 0.5;
-      update((state) => {
-        state.lightAngle =
-          progress < 1 ? from + (target - from) * eased : target;
-      });
-      ctx.lightFrame = progress < 1 ? requestAnimationFrame(tick) : null;
-    };
-    ctx.lightFrame = requestAnimationFrame(tick);
-  };
-
-  const animatePress = (target: number) => {
-    if (ctx.pressFrame !== null) cancelAnimationFrame(ctx.pressFrame);
-    const from = lens().press;
-    if (from === target) {
-      ctx.pressFrame = null;
-      return;
-    }
-
-    const start = performance.now();
-    const duration = target > from ? 180 : 240;
-    const tick = (now: number) => {
-      const progress = clamp((now - start) / duration, { min: 0, max: 1 });
-      const eased = 1 - Math.pow(1 - progress, target > from ? 3 : 4);
-      update((state) => {
-        state.press = progress < 1 ? from + (target - from) * eased : target;
-      });
-      ctx.pressFrame = progress < 1 ? requestAnimationFrame(tick) : null;
-    };
-    ctx.pressFrame = requestAnimationFrame(tick);
-  };
-
-  const stopKeyboardMotion = () => {
-    ctx.keyboardActions.clear();
-    if (ctx.keyboardFrame !== null) {
-      cancelAnimationFrame(ctx.keyboardFrame);
-      ctx.keyboardFrame = null;
-    }
-  };
-
-  const applyKeyboardMotion = (duration: number) => {
-    let dx =
-      Number(ctx.keyboardActions.has("move-right")) -
-      Number(ctx.keyboardActions.has("move-left"));
-    let dy =
-      Number(ctx.keyboardActions.has("move-down")) -
-      Number(ctx.keyboardActions.has("move-up"));
-    const length = Math.hypot(dx, dy);
-    if (length > 1) {
-      dx /= length;
-      dy /= length;
-    }
-
-    let resize = 0;
-    for (const action of ctx.keyboardActions) {
-      if (action === "grow") resize = 1;
-      if (action === "shrink") resize = -1;
-    }
-
-    update((state) => {
-      state.center.x = clamp(
-        state.center.x + dx * KEYBOARD_MOVE_SPEED * duration,
-        { min: 0, max: 1 },
-      );
-      state.center.y = clamp(
-        state.center.y + dy * KEYBOARD_MOVE_SPEED * duration,
-        { min: 0, max: 1 },
-      );
-      state.lensSize = clamp(
-        state.lensSize + resize * KEYBOARD_RESIZE_SPEED * duration,
-        { min: LENS_SIZE_MIN, max: LENS_SIZE_MAX },
-      );
-    });
-  };
-
-  const startKeyboardMotion = () => {
-    if (ctx.keyboardFrame !== null) return;
-    ctx.keyboardLastTime = performance.now();
-    animatePress(1);
-
-    const tick = (now: number) => {
-      if (ctx.keyboardActions.size === 0) {
-        ctx.keyboardFrame = null;
-        return;
-      }
-      const duration = clamp((now - ctx.keyboardLastTime) / 1000, {
-        min: 0,
-        max: KEYBOARD_MAX_FRAME_DURATION,
-      });
-      ctx.keyboardLastTime = now;
-      applyKeyboardMotion(duration);
-      ctx.keyboardFrame = requestAnimationFrame(tick);
-    };
-    ctx.keyboardFrame = requestAnimationFrame(tick);
+  const clearGesture = () => {
+    gesture = { kind: "idle" };
+    touches.clear();
   };
 
   const drop = (nextCenter?: Point) => {
-    ctx.activePointerId = null;
-    ctx.pointerMoved = false;
-    ctx.pickedUpOnThisDown = false;
-    ctx.pinchedInGesture = false;
-    ctx.touches.clear();
-    ctx.pinchDistance = 0;
-
+    clearGesture();
     update((state) => {
       if (nextCenter) {
         state.center.x = nextCenter.x;
@@ -270,87 +126,61 @@ export const Lens = (props: LensProps) => {
       }
       state.grabbed = false;
     });
-    animatePress(0);
-  };
-
-  const cancelActiveWork = () => {
-    if (ctx.pressFrame !== null) {
-      cancelAnimationFrame(ctx.pressFrame);
-      ctx.pressFrame = null;
-    }
-    if (ctx.lightFrame !== null) {
-      cancelAnimationFrame(ctx.lightFrame);
-      ctx.lightFrame = null;
-    }
-    stopKeyboardMotion();
-    ctx.dragOffset = { x: 0, y: 0 };
-    ctx.activePointerId = null;
-    ctx.pointerMoved = false;
-    ctx.pickedUpOnThisDown = false;
-    ctx.pinchedInGesture = false;
-    ctx.touches.clear();
-    ctx.pinchDistance = 0;
-    ctx.pinchLensSize = LENS_SIZE;
-    ctx.keyboardLastTime = 0;
   };
 
   createEffect(
-    () => uniformsFromState(lens()),
-    (uniforms) => {
-      ctx.worker?.postMessage({ type: "render", ...uniforms });
+    () => {
+      const state = lens();
+      return {
+        centerX: state.center.x,
+        centerY: state.center.y,
+        lensSize: state.lensSize,
+        lifted: lifted(),
+        lit: lit(),
+      };
+    },
+    (target) => {
+      worker?.setState(target);
     },
   );
 
-  createEffect(() => lensStore.resetCount, cancelActiveWork, { defer: true });
+  createEffect(
+    () => lens().grabbed,
+    (isGrabbed) => {
+      if (!isGrabbed) clearGesture();
+    },
+    { defer: true },
+  );
 
   onSettled(() => {
-    const root = ctx.root;
-    const canvas = ctx.canvas;
     if (!root || !canvas) return;
+    const currentRoot = root;
+    refreshRect();
 
-    const worker = new LensWorker();
-    ctx.worker = worker;
-
-    const handleWorkerMessage = (event: MessageEvent<{ type: string }>) => {
-      if (event.data.type === "ready") {
+    const initial = lens();
+    worker = createLensWorker({
+      root: currentRoot,
+      canvas,
+      textureSrc: props.textureSrc,
+      initialTarget: {
+        centerX: initial.center.x,
+        centerY: initial.center.y,
+        lensSize: initial.lensSize,
+        lifted: lifted(),
+        lit: lit(),
+      },
+      onReady: () => {
         update((state) => {
           state.ready = true;
         });
-      }
-    };
-    worker.addEventListener("message", handleWorkerMessage);
-
-    const canvasSize = () =>
-      Math.max(
-        1,
-        Math.round(
-          root.clientWidth * Math.min(window.devicePixelRatio || 1, MAX_DPR),
-        ),
-      );
-
-    const offscreen = canvas.transferControlToOffscreen();
-    worker.postMessage(
-      {
-        type: "init",
-        canvas: offscreen,
-        textureSrc: props.textureSrc,
-        size: canvasSize(),
-        ...uniformsFromState(lens()),
       },
-      [offscreen],
-    );
-
-    const resizeObserver = new ResizeObserver(() => {
-      worker.postMessage({ type: "resize", size: canvasSize() });
+      onResize: refreshRect,
     });
-    resizeObserver.observe(root);
 
     const handleWheel = (event: WheelEvent) => {
       if (!lens().grabbed) return;
       event.preventDefault();
-      const sensitivity = event.ctrlKey
-        ? PINCH_WHEEL_SENSITIVITY
-        : WHEEL_SENSITIVITY;
+      const sensitivity = event.ctrlKey ? PINCH_WHEEL_SENSITIVITY : WHEEL_SENSITIVITY;
       update((state) => {
         state.lensSize = clamp(state.lensSize - event.deltaY * sensitivity, {
           min: LENS_SIZE_MIN,
@@ -360,57 +190,54 @@ export const Lens = (props: LensProps) => {
     };
 
     const handlePointerEnd = (event: PointerEvent) => {
-      if (ctx.touches.has(event.pointerId)) {
-        ctx.touches.delete(event.pointerId);
-        if (ctx.touches.size < 2) ctx.pinchDistance = 0;
+      touches.delete(event.pointerId);
+
+      if (gesture.kind === "pinching") {
+        if (touches.size === 0) gesture = { kind: "idle" };
+        return;
       }
 
-      if (event.pointerId === ctx.activePointerId) {
+      if (gesture.kind === "pressed" && gesture.pointerId === event.pointerId) {
         const shouldDrop =
-          event.type === "pointerup" &&
-          lens().grabbed &&
-          !ctx.pickedUpOnThisDown &&
-          !ctx.pointerMoved &&
-          !ctx.pinchedInGesture;
-
-        ctx.activePointerId = null;
-        ctx.pickedUpOnThisDown = false;
-        ctx.pointerMoved = false;
-
+          event.type === "pointerup" && lens().grabbed && gesture.canDropOnUp && !gesture.moved;
+        gesture = { kind: "idle" };
         if (shouldDrop) drop();
       }
-
-      if (ctx.touches.size === 0) ctx.pinchedInGesture = false;
     };
 
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape" && lens().grabbed) drop();
     };
 
-    root.addEventListener("wheel", handleWheel, { passive: false });
+    const invalidateRect = () => {
+      rootRect = null;
+    };
+
+    currentRoot.addEventListener("wheel", handleWheel, { passive: false });
+    window.addEventListener("scroll", invalidateRect, { passive: true });
     window.addEventListener("pointerup", handlePointerEnd);
     window.addEventListener("pointercancel", handlePointerEnd);
     window.addEventListener("keydown", handleEscape);
 
     return () => {
-      cancelActiveWork();
-      root.removeEventListener("wheel", handleWheel);
+      clearGesture();
+      keyboard.stop();
+      currentRoot.removeEventListener("wheel", handleWheel);
+      window.removeEventListener("scroll", invalidateRect);
       window.removeEventListener("pointerup", handlePointerEnd);
       window.removeEventListener("pointercancel", handlePointerEnd);
       window.removeEventListener("keydown", handleEscape);
-      resizeObserver.disconnect();
-      worker.removeEventListener("message", handleWorkerMessage);
-      worker.terminate();
-      ctx.worker = null;
+      worker?.dispose();
+      worker = null;
     };
   });
 
   const handleRootPointerLeave = (event: PointerEvent) => {
     if (event.pointerType === "touch") return;
+    setHovered(false);
     if (lens().grabbed) {
       drop(centerFromPointer(event));
     }
-    animateLightAngle(0);
   };
 
   const handleButtonPointerDown = (event: PointerEvent) => {
@@ -419,20 +246,21 @@ export const Lens = (props: LensProps) => {
 
     event.stopPropagation();
     setDragOffsetFromPointer(event);
-    ctx.activePointerId = event.pointerId;
-    ctx.pointerDownPos = { x: event.clientX, y: event.clientY };
-    ctx.pointerMoved = false;
-    ctx.pickedUpOnThisDown = true;
-    ctx.pinchedInGesture = false;
+    gesture = {
+      kind: "pressed",
+      pointerId: event.pointerId,
+      downPos: { x: event.clientX, y: event.clientY },
+      moved: false,
+      canDropOnUp: false,
+    };
 
     if (event.pointerType === "touch") {
-      ctx.touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
     }
 
     update((state) => {
       state.grabbed = true;
     });
-    animatePress(1);
   };
 
   const handleRootPointerDown = (event: PointerEvent) => {
@@ -440,62 +268,67 @@ export const Lens = (props: LensProps) => {
     if (event.pointerType === "mouse" && event.button !== 0) return;
 
     if (event.pointerType === "touch") {
-      ctx.touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
 
-      if (ctx.touches.size === 2) {
-        ctx.pinchedInGesture = true;
-        ctx.activePointerId = null;
-        const [from, to] = Array.from(ctx.touches.values());
-        ctx.pinchDistance = distanceBetween({ from, to });
-        ctx.pinchLensSize = lens().lensSize;
+      if (touches.size === 2) {
+        const [from, to] = Array.from(touches.values());
+        gesture = {
+          kind: "pinching",
+          initialDistance: distanceBetween({ from, to }),
+          initialLensSize: lens().lensSize,
+        };
         return;
       }
 
-      if (ctx.touches.size > 2) return;
+      if (touches.size > 2) return;
     }
 
     setDragOffsetFromPointer(event);
-    ctx.activePointerId = event.pointerId;
-    ctx.pointerDownPos = { x: event.clientX, y: event.clientY };
-    ctx.pointerMoved = false;
-    ctx.pickedUpOnThisDown = false;
-    ctx.pinchedInGesture = false;
+    gesture = {
+      kind: "pressed",
+      pointerId: event.pointerId,
+      downPos: { x: event.clientX, y: event.clientY },
+      moved: false,
+      canDropOnUp: true,
+    };
   };
 
   const handleRootPointerMove = (event: PointerEvent) => {
     if (!lens().grabbed) return;
 
     if (event.pointerType === "touch") {
-      if (!ctx.touches.has(event.pointerId)) return;
-      ctx.touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (!touches.has(event.pointerId)) return;
+      touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
 
-      if (ctx.touches.size >= 2 && ctx.pinchDistance > 0) {
-        const [from, to] = Array.from(ctx.touches.values());
-        const nextSize = clamp(
-          ctx.pinchLensSize *
-            (distanceBetween({ from, to }) / ctx.pinchDistance),
-          { min: LENS_SIZE_MIN, max: LENS_SIZE_MAX },
-        );
-        update((state) => {
-          state.lensSize = nextSize;
-        });
+      if (gesture.kind === "pinching") {
+        if (touches.size >= 2 && gesture.initialDistance > 0) {
+          const [from, to] = Array.from(touches.values());
+          const nextSize = clamp(
+            gesture.initialLensSize * (distanceBetween({ from, to }) / gesture.initialDistance),
+            { min: LENS_SIZE_MIN, max: LENS_SIZE_MAX },
+          );
+          update((state) => {
+            state.lensSize = nextSize;
+          });
+        }
         return;
       }
 
-      if (event.pointerId !== ctx.activePointerId || ctx.pinchedInGesture) {
+      if (gesture.kind !== "pressed" || gesture.pointerId !== event.pointerId) {
         return;
       }
     }
 
     if (
-      event.pointerId === ctx.activePointerId &&
-      !ctx.pointerMoved &&
+      gesture.kind === "pressed" &&
+      gesture.pointerId === event.pointerId &&
+      !gesture.moved &&
       distanceBetween({
-        from: ctx.pointerDownPos,
+        from: gesture.downPos,
         to: { x: event.clientX, y: event.clientY },
       }) >= DRAG_THRESHOLD_PX
     ) {
-      ctx.pointerMoved = true;
+      gesture.moved = true;
     }
 
     const next = centerFromPointer(event);
@@ -511,81 +344,57 @@ export const Lens = (props: LensProps) => {
       drop();
       return;
     }
-
-    const action = keyboardActionFromEvent(event);
-    if (action === null) return;
-
-    event.preventDefault();
-    if (ctx.keyboardActions.has(action)) return;
-
-    ctx.keyboardActions.add(action);
-    applyKeyboardMotion(KEYBOARD_NUDGE_DURATION);
-    startKeyboardMotion();
-  };
-
-  const handleButtonKeyUp = (event: KeyboardEvent) => {
-    const action = keyboardActionFromEvent(event);
-    if (action === null) return;
-
-    event.preventDefault();
-    ctx.keyboardActions.delete(action);
-    if (ctx.keyboardActions.size === 0) {
-      stopKeyboardMotion();
-      if (!lens().grabbed && !ctx.handle?.matches(":focus-visible")) {
-        animatePress(0);
-      }
-    }
+    keyboard.onKeyDown(event);
   };
 
   return (
     <div
-      class="group/lens absolute inset-0 touch-pan-y data-grabbed:cursor-none data-grabbed:touch-none data-grabbed:**:cursor-none"
-      data-ready={lens().ready ? "" : undefined}
+      class="absolute inset-0 touch-pan-y data-grabbed:cursor-none data-grabbed:touch-none"
       data-grabbed={lens().grabbed ? "" : undefined}
-      onPointerEnter={() => animateLightAngle(HOVER_LIGHT_ANGLE)}
+      onPointerEnter={(event) => {
+        if (event.pointerType === "touch") return;
+        refreshRect();
+        setHovered(true);
+      }}
       onPointerLeave={handleRootPointerLeave}
       onPointerDown={handleRootPointerDown}
       onPointerMove={handleRootPointerMove}
       ref={(el) => {
-        ctx.root = el;
+        root = el;
       }}
     >
       <canvas
-        class="pointer-events-none absolute inset-0 size-full opacity-0 transition-opacity duration-400 ease-[ease] group-data-ready/lens:opacity-100"
+        class="pointer-events-none absolute inset-0 size-full opacity-0 transition-opacity duration-400 ease-[ease] data-ready:opacity-100"
+        data-ready={lens().ready ? "" : undefined}
         aria-hidden="true"
         ref={(el) => {
-          ctx.canvas = el;
+          canvas = el;
         }}
       />
       <button
-        class="absolute top-(--lens-y) left-(--lens-x) size-(--lens-size) -translate-x-1/2 -translate-y-1/2 scale-(--lens-press-scale) cursor-grab touch-none rounded-full outline-none group-data-grabbed/lens:cursor-none"
+        class="absolute top-(--lens-y) left-(--lens-x) size-(--lens-size) -translate-x-1/2 -translate-y-1/2 cursor-grab touch-none rounded-full transition-transform duration-200 outline-none data-grabbed:cursor-none data-lifted:scale-[1.035]"
         style={{
           "--lens-x": `${lens().center.x * 100}%`,
           "--lens-y": `${lens().center.y * 100}%`,
           "--lens-size": `${lens().lensSize * 100}%`,
-          "--lens-press-scale": `${1 + lens().press * 0.035}`,
         }}
-        data-lens-handle=""
+        data-grabbed={lens().grabbed ? "" : undefined}
+        data-lifted={lifted() ? "" : undefined}
         type="button"
         aria-pressed={lens().grabbed ? "true" : "false"}
         aria-label="Magnifying lens. Click to pick up or place down, scroll or pinch while held to resize, or use the arrow keys and plus or minus."
         onPointerDown={handleButtonPointerDown}
-        onFocus={() => {
-          if (ctx.handle?.matches(":focus-visible") && !lens().grabbed) {
-            animatePress(1);
-          }
-          animateLightAngle(HOVER_LIGHT_ANGLE);
+        onFocus={(event) => {
+          setFocused(true);
+          setKeyboardFocused(event.currentTarget.matches(":focus-visible"));
         }}
         onBlur={() => {
-          stopKeyboardMotion();
-          if (!lens().grabbed) animatePress(0);
-          animateLightAngle(0);
+          keyboard.stop();
+          setFocused(false);
+          setKeyboardFocused(false);
         }}
         onKeyDown={handleButtonKeyDown}
-        onKeyUp={handleButtonKeyUp}
-        ref={(el) => {
-          ctx.handle = el;
-        }}
+        onKeyUp={keyboard.onKeyUp}
       />
     </div>
   );

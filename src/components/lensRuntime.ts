@@ -1,0 +1,169 @@
+import LensWorker from "../workers/lens.worker?worker";
+
+const MAX_DPR = 1.5;
+const KEYBOARD_NUDGE_DURATION = 1 / 40;
+const KEYBOARD_MAX_FRAME_DURATION = 1 / 20;
+
+export type LensRenderTarget = {
+  centerX: number;
+  centerY: number;
+  lensSize: number;
+  lifted: boolean;
+  lit: boolean;
+};
+
+export const clamp = (value: number, { min, max }: { min: number; max: number }) =>
+  Math.min(Math.max(value, min), max);
+
+type KeyboardAction = "move-up" | "move-down" | "move-left" | "move-right" | "grow" | "shrink";
+
+const keyboardActionFromEvent = (event: KeyboardEvent): KeyboardAction | null => {
+  if (event.key === "ArrowUp") return "move-up";
+  if (event.key === "ArrowDown") return "move-down";
+  if (event.key === "ArrowLeft") return "move-left";
+  if (event.key === "ArrowRight") return "move-right";
+  if (event.key === "+" || event.code === "NumpadAdd") return "grow";
+  if (event.key === "-" || event.code === "NumpadSubtract") return "shrink";
+  return null;
+};
+
+export const createKeyboardController = ({
+  onStep,
+  onActiveChange,
+}: {
+  onStep: (step: { dx: number; dy: number; resize: number; duration: number }) => void;
+  onActiveChange: (active: boolean) => void;
+}) => {
+  const actions = new Set<KeyboardAction>();
+  let frame: number | null = null;
+  let lastTime = 0;
+
+  const applyStep = (duration: number) => {
+    let dx = Number(actions.has("move-right")) - Number(actions.has("move-left"));
+    let dy = Number(actions.has("move-down")) - Number(actions.has("move-up"));
+    const length = Math.hypot(dx, dy);
+    if (length > 1) {
+      dx /= length;
+      dy /= length;
+    }
+
+    let resize = 0;
+    for (const action of actions) {
+      if (action === "grow") resize = 1;
+      if (action === "shrink") resize = -1;
+    }
+
+    onStep({ dx, dy, resize, duration });
+  };
+
+  const stop = () => {
+    const wasActive = actions.size > 0;
+    actions.clear();
+    if (frame !== null) {
+      cancelAnimationFrame(frame);
+      frame = null;
+    }
+    if (wasActive) onActiveChange(false);
+  };
+
+  const start = () => {
+    if (frame !== null) return;
+    lastTime = performance.now();
+    onActiveChange(true);
+
+    const tick = (now: number) => {
+      if (actions.size === 0) {
+        frame = null;
+        return;
+      }
+      const duration = clamp((now - lastTime) / 1000, {
+        min: 0,
+        max: KEYBOARD_MAX_FRAME_DURATION,
+      });
+      lastTime = now;
+      applyStep(duration);
+      frame = requestAnimationFrame(tick);
+    };
+
+    frame = requestAnimationFrame(tick);
+  };
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    const action = keyboardActionFromEvent(event);
+    if (action === null) return false;
+
+    event.preventDefault();
+    if (actions.has(action)) return true;
+
+    actions.add(action);
+    applyStep(KEYBOARD_NUDGE_DURATION);
+    start();
+    return true;
+  };
+
+  const onKeyUp = (event: KeyboardEvent) => {
+    const action = keyboardActionFromEvent(event);
+    if (action === null) return;
+
+    event.preventDefault();
+    actions.delete(action);
+    if (actions.size === 0) stop();
+  };
+
+  return { onKeyDown, onKeyUp, stop };
+};
+
+export const createLensWorker = ({
+  root,
+  canvas,
+  textureSrc,
+  initialTarget,
+  onReady,
+  onResize,
+}: {
+  root: HTMLElement;
+  canvas: HTMLCanvasElement;
+  textureSrc: string;
+  initialTarget: LensRenderTarget;
+  onReady: () => void;
+  onResize: () => void;
+}) => {
+  const worker = new LensWorker();
+
+  const canvasSize = () =>
+    Math.max(1, Math.round(root.clientWidth * Math.min(window.devicePixelRatio || 1, MAX_DPR)));
+
+  const handleMessage = (event: MessageEvent<{ type: string }>) => {
+    if (event.data.type === "ready") onReady();
+  };
+  worker.addEventListener("message", handleMessage);
+
+  const offscreen = canvas.transferControlToOffscreen();
+  worker.postMessage(
+    {
+      type: "init",
+      canvas: offscreen,
+      textureSrc,
+      size: canvasSize(),
+      ...initialTarget,
+    },
+    [offscreen],
+  );
+
+  const observer = new ResizeObserver(() => {
+    onResize();
+    worker.postMessage({ type: "resize", size: canvasSize() });
+  });
+  observer.observe(root);
+
+  return {
+    setState: (target: LensRenderTarget) => {
+      worker.postMessage({ type: "state", ...target });
+    },
+    dispose: () => {
+      observer.disconnect();
+      worker.removeEventListener("message", handleMessage);
+      worker.terminate();
+    },
+  };
+};

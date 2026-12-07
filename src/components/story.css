@@ -6,8 +6,7 @@
     transparent 0%,
     rgb(from var(--color-black) r g b / 0.5),
     var(--color-black) var(--story-mask-center),
-    rgb(from var(--color-black) r g b / 0.5)
-      calc(var(--story-mask-center) + 10rem),
+    rgb(from var(--color-black) r g b / 0.5) calc(var(--story-mask-center) + 10rem),
     transparent 100%
   );
 
@@ -24,15 +23,13 @@
     --story-mask-image: linear-gradient(
       to bottom,
       transparent 0%,
-      transparent
-        calc(var(--story-mask-center) - var(--story-falloff-half-height)),
+      transparent calc(var(--story-mask-center) - var(--story-falloff-half-height)),
       rgb(from var(--color-black) r g b / 0.4)
         calc(var(--story-mask-center) - var(--story-core-half-height)),
       var(--color-black) var(--story-mask-center),
       rgb(from var(--color-black) r g b / 0.4)
         calc(var(--story-mask-center) + var(--story-core-half-height)),
-      transparent
-        calc(var(--story-mask-center) + var(--story-falloff-half-height)),
+      transparent calc(var(--story-mask-center) + var(--story-falloff-half-height)),
       transparent 100%
     );
   }

@@ -1,22 +1,45 @@
-# Project guidelines
+# AGENTS.md
+
+## Stack & Verify
+
+- Astro shell + Solid 2.0 islands (`solid-js`, `@solidjs/web`), Tailwind v4, `nub`, `oxfmt`.
+- Configs as `.ts` (`astro.config.ts`, `oxfmt.config.ts`) -> type-checked by `tsc`.
+- Push rules to lowest layer: types > formatter > prose -> compiler catches bugs, less doc bloat.
+- After code/style edit -> run `nub run format`, `nub run typecheck`, `nub run check`.
+
+## Code Style
+
+- Prefer `type` over `interface` -> uniform syntax, no accidental merging.
+- Export directly (`export const`), never `export { ... }` -> visibility clear at definition.
+- Components as `const Comp = () => {}`, never `function` -> consistent style.
+- > 1 consecutive arg of same type -> use object param -> impossible to swap args.
+- Repeated styles -> local component in same file, never `const fooClass = "..."` -> markup owns style.
+- Helper used once -> inline; no one-liner helper files -> flat, readable code.
+- Pure helpers named for result (`layoutFromDom`, `centerFromPointer`); side-effect funcs use verbs (`set`, `update`, `sync`, `apply`, `render`).
+
+## State & Architecture
+
+- Invalid state must not compile -> discriminated unions (`PointerGesture`, `WorkerState`), literal ID unions (`LensId`, `StoryLineId`), `null` instead of fake zero sentinels -> zero impossible states.
+- No giant god-`Context` -> split into small cohesive controllers owning own resources (worker, keyboard, pointer) -> clear boundaries.
+- Derive secondary state with `createMemo` + `createEffect` instead of scattering imperative calls across handlers -> state cannot drift.
+- Bind `data-*` directly on element using it -> skip `document.documentElement` attribute effects, `group/*`, deep `**:` selectors, dead query attrs.
+- Repeatable event signals -> `createSignal(null, { equals: false })` -> no `seq` or `resetCount` counter hacks.
+
+## Solid 2.0
+
+- Two-arg `createEffect(compute, apply)` only; `onSettled` returning cleanup for lifecycle.
+- Never destructure `props` -> kills reactivity.
+- Never write signals in render body; never call `flush()` inside `onSettled` -> halts reactive graph.
 
 ## Styling
 
-- Use Tailwind utilities for ordinary layout and presentation: positioning, spacing, sizing, typography, colors, transitions, transforms, and responsive rules.
-- Keep raw CSS for styles that are substantially clearer as CSS, such as complex masks, gradients, or browser-prefixed declarations.
-- Custom class names used by raw CSS must start with `_` so they are easy to distinguish from Tailwind utilities.
-- Do not add a custom class only to select an element in JavaScript. Use a descriptive `data-*` attribute instead.
-- Represent UI state with `data-*` attributes and style it with Tailwind data variants. Do not toggle presentation classes from JavaScript.
-- For numeric values calculated in JavaScript, write a CSS custom property and consume it with a Tailwind utility when possible.
-- Prefer a short custom CSS rule over a long collection of hard-to-read arbitrary Tailwind declarations when the CSS expresses one cohesive complex effect.
+- Tailwind utilities for normal layout/style; raw CSS only for complex masks/gradients, prefixed with `_`.
+- UI state via `data-*` + Tailwind data variants -> never toggle style classes from JS.
+- JS-computed numbers -> CSS custom props consumed by Tailwind utilities (`top-(--foo)`).
 
-Run the formatter and `pnpm typecheck` after changing components or styles.
+## Real-Time / WebGL
 
-## State and runtime context
-
-- Use a `Context` type for a long-lived runtime object that owns identity-based resources such as DOM elements, workers, rendering contexts, event state, or mutable collections. Pass it as `ctx`.
-- Mutating a runtime context is expected. Do not create shallow copies of a context to imitate immutability; its nested resources would still be shared.
-- Keep calculations pure when practical. A helper that derives data should return that data and leave assignment to an explicit orchestration boundary.
-- Reserve imperative names such as `set`, `update`, `sync`, `apply`, `bind`, and `render` for functions that perform mutations or side effects.
-- Name data-returning helpers after the value or relationship they calculate, such as `metricsFromLayout`, `centerFromPointer`, or `progressFromIndex`. Do not give a pure function a name that implies it mutates state.
-- Make changes to ordinary mutable variables visible at the call site. Avoid helpers that unexpectedly reassign module-level or closure state.
+- Never pump 120fps shader-only tweens through Solid store -> run one `Tick(dt)` with exponential damping (`FInterpTo`) in worker, coalesce messages to 1 draw/rAF, sleep when settled.
+- Cache `getBoundingClientRect()` outside `pointermove` -> no layout thrash in hot path.
+- Heavy off-screen islands -> `client:visible`; above-fold -> `client:load` -> defer workers & VRAM.
+- Shaders: tight bounding quad + early-out + CPU-precomputed frame uniforms + `uTexelSize` AA -> cut overdraw, crisp on all DPRs.

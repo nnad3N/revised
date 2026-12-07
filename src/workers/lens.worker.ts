@@ -3,7 +3,7 @@
 import fragmentShader from "../shaders/lens.frag.glsl?raw";
 import vertexShader from "../shaders/lens.vert.glsl?raw";
 
-interface LensValues {
+type LensValues = {
   centerX: number;
   centerY: number;
   lensSize: number;
@@ -12,27 +12,27 @@ interface LensValues {
   refraction: number;
   press: number;
   lightAngle: number;
-}
+};
 
-interface InitMessage extends LensValues {
+type InitMessage = LensValues & {
   type: "init";
   canvas: OffscreenCanvas;
   textureSrc: string;
   size: number;
-}
+};
 
-interface RenderMessage extends LensValues {
+type RenderMessage = LensValues & {
   type: "render";
-}
+};
 
-interface ResizeMessage {
+type ResizeMessage = {
   type: "resize";
   size: number;
-}
+};
 
 type LensMessage = InitMessage | RenderMessage | ResizeMessage;
 
-interface Uniforms {
+type Uniforms = {
   lensCenter: WebGLUniformLocation;
   lensSize: WebGLUniformLocation;
   bezelWidth: WebGLUniformLocation;
@@ -40,7 +40,7 @@ interface Uniforms {
   refraction: WebGLUniformLocation;
   press: WebGLUniformLocation;
   lightAngle: WebGLUniformLocation;
-}
+};
 
 let canvas: OffscreenCanvas;
 let gl: WebGLRenderingContext;

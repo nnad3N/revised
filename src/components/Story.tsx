@@ -68,7 +68,7 @@ const StoryLine = (props: StoryLineProps) => (
 );
 
 export const Story = () => {
-  let scrollViewport: HTMLDivElement | undefined;
+  let scrollViewport: HTMLElement | null = null;
   let storyTrack: HTMLDivElement | undefined;
 
   const [ready, setReady] = createSignal(false);
@@ -110,11 +110,8 @@ export const Story = () => {
   const atEnd = createMemo(() => {
     const current = layout();
     if (!current) return false;
-    const { scrollY, visualTop, visualHeight } = viewport();
-    return (
-      current.scrollHeight - visualTop - visualHeight <= 1 ||
-      (current.scrollRange > 0 && scrollY >= current.scrollRange - 1)
-    );
+    const { visualTop, visualHeight } = viewport();
+    return current.scrollHeight - visualTop - visualHeight <= 1;
   });
 
   const scrollToIndex = (index: number, behavior: ScrollBehavior) => {
@@ -140,6 +137,7 @@ export const Story = () => {
   onSettled(() => {
     const root = document.documentElement;
     const visualViewport = window.visualViewport;
+    scrollViewport = document.querySelector<HTMLElement>("[data-story-lvh]");
     history.scrollRestoration = "manual";
 
     const syncLayout = () => {
@@ -164,7 +162,7 @@ export const Story = () => {
       }
     };
 
-    const handleViewportResize = () => {
+    const handleViewportChange = () => {
       setViewport(sampleViewport());
     };
 
@@ -188,7 +186,8 @@ export const Story = () => {
 
     window.addEventListener("scroll", handleScroll, { passive: true });
     window.addEventListener("hashchange", handleHashChange);
-    visualViewport?.addEventListener("resize", handleViewportResize);
+    visualViewport?.addEventListener("resize", handleViewportChange);
+    visualViewport?.addEventListener("scroll", handleViewportChange);
 
     const observer = new ResizeObserver(syncLayout);
     if (scrollViewport) observer.observe(scrollViewport);
@@ -199,23 +198,17 @@ export const Story = () => {
       cancelAnimationFrame(readyFrame);
       window.removeEventListener("scroll", handleScroll);
       window.removeEventListener("hashchange", handleHashChange);
-      visualViewport?.removeEventListener("resize", handleViewportResize);
+      visualViewport?.removeEventListener("resize", handleViewportChange);
+      visualViewport?.removeEventListener("scroll", handleViewportChange);
       observer.disconnect();
     };
   });
 
   return (
-    <div class="fixed inset-x-0 bottom-0 z-20 grid h-60 bg-paper text-lg lg:sticky lg:inset-x-auto lg:top-0 lg:bottom-auto lg:h-screen lg:w-full">
-      <div
-        class="pointer-events-none invisible fixed top-0 left-0 h-lvh w-0"
-        aria-hidden="true"
-        ref={(el) => {
-          scrollViewport = el;
-        }}
-      />
+    <div class="relative grid h-full w-full">
       <Nav class="relative z-50 col-start-1 row-start-1 max-lg:hidden" />
       <div
-        class="pointer-events-none absolute inset-x-0 top-0 z-50 h-32 -translate-y-1/2 bg-linear-to-b from-transparent via-paper to-transparent to-75% data-end:opacity-0 data-ready:transition-opacity data-ready:duration-300 data-ready:ease-in-out lg:hidden"
+        class="pointer-events-none absolute inset-x-0 -top-16 z-50 h-32 bg-linear-to-b from-transparent via-paper to-transparent to-75% data-end:opacity-0 data-ready:transition-opacity data-ready:duration-300 data-ready:ease-in-out lg:hidden"
         data-ready={ready() ? "" : undefined}
         data-end={atEnd() ? "" : undefined}
         aria-hidden="true"

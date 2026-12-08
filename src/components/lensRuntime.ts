@@ -119,14 +119,12 @@ export const createLensWorker = ({
   textureSrc,
   initialTarget,
   onReady,
-  onResize,
 }: {
   root: HTMLElement;
   canvas: HTMLCanvasElement;
   textureSrc: string;
   initialTarget: LensRenderTarget;
   onReady: () => void;
-  onResize: () => void;
 }) => {
   const worker = new LensWorker();
 
@@ -150,18 +148,17 @@ export const createLensWorker = ({
     [offscreen],
   );
 
-  const observer = new ResizeObserver(() => {
-    onResize();
+  const resizeObserver = new ResizeObserver(() => {
     worker.postMessage({ type: "resize", size: canvasSize() });
   });
-  observer.observe(root);
+  resizeObserver.observe(root);
 
   return {
     setState: (target: LensRenderTarget) => {
       worker.postMessage({ type: "state", ...target });
     },
     dispose: () => {
-      observer.disconnect();
+      resizeObserver.disconnect();
       worker.removeEventListener("message", handleMessage);
       worker.terminate();
     },

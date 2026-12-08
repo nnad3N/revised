@@ -13,7 +13,6 @@ const PRESS_FALL_SPEED = 16;
 const LIGHT_INTERP_SPEED = 14;
 const MAX_DT = 1 / 20;
 const SETTLE_EPSILON = 0.0005;
-const QUAD_SHADOW_MARGIN = 0.05;
 
 const BASE_SHADOW_LENGTH = Math.hypot(0.72, -0.7);
 const BASE_SHADOW_X = 0.72 / BASE_SHADOW_LENGTH;
@@ -47,7 +46,6 @@ type LensMessage = InitMessage | StateMessage | ResizeMessage;
 
 type Uniforms = {
   lensCenter: WebGLUniformLocation;
-  quadHalfSize: WebGLUniformLocation;
   lensSize: WebGLUniformLocation;
   bezelWidth: WebGLUniformLocation;
   zoom: WebGLUniformLocation;
@@ -179,14 +177,11 @@ const render = (ready: ReadyState) => {
   ready.pendingSize = null;
 
   const sizeRatio = target.lensSize / LENS_BASE_SIZE;
-  const radius = target.lensSize * 0.5 * (1 + press * 0.035);
   const sinA = Math.sin(lightAngle);
   const cosA = Math.cos(lightAngle);
 
-  gl.clear(gl.COLOR_BUFFER_BIT);
   gl.useProgram(program);
   gl.uniform2f(uniforms.lensCenter, target.centerX, 1 - target.centerY);
-  gl.uniform1f(uniforms.quadHalfSize, radius + QUAD_SHADOW_MARGIN);
   gl.uniform1f(uniforms.lensSize, target.lensSize);
   gl.uniform1f(uniforms.bezelWidth, LENS_BASE_BEZEL * sizeRatio);
   gl.uniform1f(uniforms.zoom, LENS_BASE_ZOOM * Math.sqrt(sizeRatio));
@@ -270,7 +265,6 @@ const initialize = async (message: InitMessage) => {
 
   const program = createProgram(gl);
   gl.useProgram(program);
-  gl.clearColor(0, 0, 0, 0);
 
   const positionBuffer = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
@@ -299,7 +293,6 @@ const initialize = async (message: InitMessage) => {
   gl.uniform1i(getUniform({ gl, program, name: "uImage" }), 0);
   const uniforms: Uniforms = {
     lensCenter: getUniform({ gl, program, name: "uLensCenter" }),
-    quadHalfSize: getUniform({ gl, program, name: "uQuadHalfSize" }),
     lensSize: getUniform({ gl, program, name: "uLensSize" }),
     bezelWidth: getUniform({ gl, program, name: "uBezelWidth" }),
     zoom: getUniform({ gl, program, name: "uZoom" }),

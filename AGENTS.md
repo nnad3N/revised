@@ -39,7 +39,6 @@
 
 ## Real-Time / WebGL
 
-- Never pump 120fps shader-only tweens through Solid store -> run one `Tick(dt)` with exponential damping (`FInterpTo`) in worker, coalesce messages to 1 draw/rAF, sleep when settled.
-- Cache `getBoundingClientRect()` outside `pointermove` -> no layout thrash in hot path.
-- Heavy off-screen islands -> `client:visible`; above-fold -> `client:load` -> defer workers & VRAM.
-- Shaders: tight bounding quad + early-out + CPU-precomputed frame uniforms + `uTexelSize` AA -> cut overdraw, crisp on all DPRs.
+- Never pump 120fps shader-only tweens through Solid store -> run `Tick(dt)` with exponential damping (`damp`) in `lens.worker.ts`, coalesce messages to 1 draw/rAF, sleep when settled.
+- Eager `client:load` for all 3 lens islands and eager painting images -> instant first-touch interaction.
+- Shaders: fullscreen quad without `gl.clear` (tight quad + `gl.clear` caused iOS Metal/OffscreenCanvas drag lag), uniform `texture2D` mipmap control flow, CPU-precomputed `uShadowDir` + `uTexelSize` AA.

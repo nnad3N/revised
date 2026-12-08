@@ -31,12 +31,9 @@ const textureImage = await getImage({
     sizes="(min-width: 96rem) 44.25rem, (min-width: 64rem) calc(50vw - 3.75rem), calc(100vw - 2.5rem)"
     format="webp"
     quality="max"
+    loading={priority ? undefined : "eager"}
     priority={priority}
     draggable={false}
   />
-  {priority ? (
-    <Lens client:load id={id} textureSrc={textureImage.src} />
-  ) : (
-    <Lens client:visible id={id} textureSrc={textureImage.src} />
-  )}
+  <Lens client:load id={id} textureSrc={textureImage.src} />
 </div>

@@ -41,7 +41,6 @@ const distanceBetween = ({ from, to }: { from: Point; to: Point }) =>
 export const Lens = (props: LensProps) => {
   let root: HTMLDivElement | undefined;
   let canvas: HTMLCanvasElement | undefined;
-  let rootRect: DOMRect | null = null;
   let worker: ReturnType<typeof createLensWorker> | null = null;
   let dragOffset: Point = { x: 0, y: 0 };
   let gesture: PointerGesture = { kind: "idle" };
@@ -61,12 +60,6 @@ export const Lens = (props: LensProps) => {
       fn(store[props.id]);
     });
   };
-
-  const refreshRect = () => {
-    rootRect = root?.getBoundingClientRect() ?? null;
-  };
-
-  const currentRect = () => rootRect ?? root!.getBoundingClientRect();
 
   const keyboard = createKeyboardController({
     onActiveChange: setKeyboardActive,
@@ -89,7 +82,7 @@ export const Lens = (props: LensProps) => {
   });
 
   const centerFromPointer = ({ clientX, clientY }: { clientX: number; clientY: number }): Point => {
-    const rect = currentRect();
+    const rect = root!.getBoundingClientRect();
     return {
       x: clamp((clientX - rect.left) / rect.width - dragOffset.x, {
         min: 0,
@@ -103,8 +96,7 @@ export const Lens = (props: LensProps) => {
   };
 
   const setDragOffsetFromPointer = ({ clientX, clientY }: { clientX: number; clientY: number }) => {
-    refreshRect();
-    const rect = currentRect();
+    const rect = root!.getBoundingClientRect();
     const { center } = lens();
     dragOffset = {
       x: (clientX - rect.left) / rect.width - center.x,
@@ -155,7 +147,6 @@ export const Lens = (props: LensProps) => {
   onSettled(() => {
     if (!root || !canvas) return;
     const currentRoot = root;
-    refreshRect();
 
     const initial = lens();
     worker = createLensWorker({
@@ -174,7 +165,6 @@ export const Lens = (props: LensProps) => {
           state.ready = true;
         });
       },
-      onResize: refreshRect,
     });
 
     const handleWheel = (event: WheelEvent) => {
@@ -205,16 +195,19 @@ export const Lens = (props: LensProps) => {
       }
     };
 
+    const handleOutsidePointerDown = (event: PointerEvent) => {
+      if (!lens().grabbed || touches.size > 0) return;
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      if (event.target instanceof Node && currentRoot.contains(event.target)) return;
+      drop();
+    };
+
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape" && lens().grabbed) drop();
     };
 
-    const invalidateRect = () => {
-      rootRect = null;
-    };
-
     currentRoot.addEventListener("wheel", handleWheel, { passive: false });
-    window.addEventListener("scroll", invalidateRect, { passive: true });
+    window.addEventListener("pointerdown", handleOutsidePointerDown, { capture: true });
     window.addEventListener("pointerup", handlePointerEnd);
     window.addEventListener("pointercancel", handlePointerEnd);
     window.addEventListener("keydown", handleEscape);
@@ -223,7 +216,7 @@ export const Lens = (props: LensProps) => {
       clearGesture();
       keyboard.stop();
       currentRoot.removeEventListener("wheel", handleWheel);
-      window.removeEventListener("scroll", invalidateRect);
+      window.removeEventListener("pointerdown", handleOutsidePointerDown, { capture: true });
       window.removeEventListener("pointerup", handlePointerEnd);
       window.removeEventListener("pointercancel", handlePointerEnd);
       window.removeEventListener("keydown", handleEscape);
@@ -353,7 +346,6 @@ export const Lens = (props: LensProps) => {
       data-grabbed={lens().grabbed ? "" : undefined}
       onPointerEnter={(event) => {
         if (event.pointerType === "touch") return;
-        refreshRect();
         setHovered(true);
       }}
       onPointerLeave={handleRootPointerLeave}

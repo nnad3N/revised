@@ -68,7 +68,7 @@ const StoryLine = (props: StoryLineProps) => (
 );
 
 export const Story = () => {
-  let scrollViewport: HTMLElement | null = null;
+  let scrollViewport: HTMLDivElement | undefined;
   let storyTrack: HTMLDivElement | undefined;
 
   const [ready, setReady] = createSignal(false);
@@ -137,7 +137,6 @@ export const Story = () => {
   onSettled(() => {
     const root = document.documentElement;
     const visualViewport = window.visualViewport;
-    scrollViewport = document.querySelector<HTMLElement>("[data-story-lvh]");
     history.scrollRestoration = "manual";
 
     const syncLayout = () => {
@@ -205,18 +204,32 @@ export const Story = () => {
   });
 
   return (
-    <div class="relative grid h-full w-full">
+    /*
+     * iOS 26 WebKit (`LocalFrameView::fixedContainerEdges`) spawns a native translucent
+     * `WKColorExtensionView` for fixed bottom elements whose height is <= 1.05x viewport,
+     * which sweeps across the screen in iOS Chrome when the bottom toolbar expands on scroll-up.
+     * Sizing the fixed grid to `110lvh` (> 1.05x viewport) with `content-end` opts out of
+     * edge sampling while keeping native scrolling and toolbar behavior.
+     */
+    <div class="pointer-events-none fixed inset-x-0 bottom-0 z-20 grid h-[110lvh] grid-rows-[4rem_15rem] content-end text-lg lg:pointer-events-auto lg:sticky lg:inset-x-auto lg:top-0 lg:bottom-auto lg:h-screen lg:w-full lg:grid-rows-1 lg:content-normal lg:bg-paper">
+      <div
+        class="pointer-events-none invisible fixed top-0 left-0 h-lvh w-0"
+        aria-hidden="true"
+        ref={(el) => {
+          scrollViewport = el;
+        }}
+      />
       <Nav class="relative z-50 col-start-1 row-start-1 max-lg:hidden" />
       <div
-        class="pointer-events-none absolute inset-x-0 -top-16 z-50 h-32 bg-linear-to-b from-transparent via-paper to-transparent to-75% data-end:opacity-0 data-ready:transition-opacity data-ready:duration-300 data-ready:ease-in-out lg:hidden"
+        class="pointer-events-none col-start-1 row-start-1 bg-linear-to-b from-transparent to-paper data-end:opacity-0 data-ready:transition-opacity data-ready:duration-300 data-ready:ease-in-out lg:hidden"
         data-ready={ready() ? "" : undefined}
         data-end={atEnd() ? "" : undefined}
         aria-hidden="true"
       />
-      <section class="relative z-40 col-start-1 row-start-1 h-full [--story-mask-center:calc(2rem+0.5lh)] lg:pr-5 lg:[--story-mask-center:50%]">
+      <section class="pointer-events-auto relative z-40 col-start-1 row-start-2 h-full [--story-mask-center:calc(2rem+0.5lh)] max-lg:bg-paper lg:row-start-1 lg:pr-5 lg:[--story-mask-center:50%]">
         <div class="_story-mask relative h-full overflow-hidden">
           <div
-            class="absolute top-(--story-mask-center) mt-[-0.5lh] w-full translate-y-(--story-scroll-offset) text-light-tx-2 will-change-transform max-lg:px-5"
+            class="absolute top-(--story-mask-center) mt-[-0.5lh] w-full translate-y-(--story-scroll-offset) text-light-tx-2 max-lg:px-5"
             style={{ "--story-scroll-offset": `${scrollOffset()}px` }}
             ref={(el) => {
               storyTrack = el;

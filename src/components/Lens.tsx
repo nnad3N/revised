@@ -204,23 +204,25 @@ export const Lens = (props: LensProps) => {
     };
 
     const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && lens().grabbed) drop();
+      if (event.key === "Escape" && lens().grabbed) {
+        event.preventDefault();
+        drop();
+      }
     };
 
-    currentRoot.addEventListener("wheel", handleWheel, { passive: false });
-    window.addEventListener("pointerdown", handleOutsidePointerDown, { capture: true });
-    window.addEventListener("pointerup", handlePointerEnd);
-    window.addEventListener("pointercancel", handlePointerEnd);
-    window.addEventListener("keydown", handleEscape);
+    const controller = new AbortController();
+    const { signal } = controller;
+
+    currentRoot.addEventListener("wheel", handleWheel, { passive: false, signal });
+    window.addEventListener("pointerdown", handleOutsidePointerDown, { capture: true, signal });
+    window.addEventListener("pointerup", handlePointerEnd, { signal });
+    window.addEventListener("pointercancel", handlePointerEnd, { signal });
+    window.addEventListener("keydown", handleEscape, { signal });
 
     return () => {
       clearGesture();
       keyboard.stop();
-      currentRoot.removeEventListener("wheel", handleWheel);
-      window.removeEventListener("pointerdown", handleOutsidePointerDown, { capture: true });
-      window.removeEventListener("pointerup", handlePointerEnd);
-      window.removeEventListener("pointercancel", handlePointerEnd);
-      window.removeEventListener("keydown", handleEscape);
+      controller.abort();
       worker?.dispose();
       worker = null;
     };
@@ -332,15 +334,6 @@ export const Lens = (props: LensProps) => {
     });
   };
 
-  const handleButtonKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "Escape" && lens().grabbed) {
-      event.preventDefault();
-      drop();
-      return;
-    }
-    keyboard.onKeyDown(event);
-  };
-
   return (
     <div
       class={styles.root}
@@ -386,7 +379,7 @@ export const Lens = (props: LensProps) => {
           setFocused(false);
           setKeyboardFocused(false);
         }}
-        onKeyDown={handleButtonKeyDown}
+        onKeyDown={keyboard.onKeyDown}
         onKeyUp={keyboard.onKeyUp}
       />
     </div>

@@ -6,7 +6,6 @@ import vertexShader from "../shaders/lens.vert.glsl?raw";
 const LENS_BASE_SIZE = 0.2;
 const LENS_BASE_BEZEL = 0.012;
 const LENS_BASE_ZOOM = 1.5;
-const LENS_REFRACTION = 0.01;
 const HOVER_LIGHT_ANGLE = (Math.PI * 5) / 180;
 const PRESS_RISE_SPEED = 22;
 const PRESS_FALL_SPEED = 16;
@@ -18,7 +17,7 @@ const BASE_SHADOW_LENGTH = Math.hypot(0.72, -0.7);
 const BASE_SHADOW_X = 0.72 / BASE_SHADOW_LENGTH;
 const BASE_SHADOW_Y = -0.7 / BASE_SHADOW_LENGTH;
 
-type LensTarget = {
+export type LensTarget = {
   centerX: number;
   centerY: number;
   lensSize: number;
@@ -42,14 +41,13 @@ type ResizeMessage = {
   size: number;
 };
 
-type LensMessage = InitMessage | StateMessage | ResizeMessage;
+export type LensMessage = InitMessage | StateMessage | ResizeMessage;
 
 type Uniforms = {
   lensCenter: WebGLUniformLocation;
   lensSize: WebGLUniformLocation;
   bezelWidth: WebGLUniformLocation;
   zoom: WebGLUniformLocation;
-  refraction: WebGLUniformLocation;
   press: WebGLUniformLocation;
   shadowDir: WebGLUniformLocation;
   texelSize: WebGLUniformLocation;
@@ -59,7 +57,6 @@ type ReadyState = {
   kind: "ready";
   canvas: OffscreenCanvas;
   gl: WebGLRenderingContext;
-  program: WebGLProgram;
   uniforms: Uniforms;
   target: LensTarget;
   press: number;
@@ -164,7 +161,7 @@ const getUniform = ({
 };
 
 const render = (ready: ReadyState) => {
-  const { gl, program, uniforms, target, press, lightAngle, canvas } = ready;
+  const { gl, uniforms, target, press, lightAngle, canvas } = ready;
 
   if (
     ready.pendingSize !== null &&
@@ -173,6 +170,7 @@ const render = (ready: ReadyState) => {
     canvas.width = ready.pendingSize;
     canvas.height = ready.pendingSize;
     gl.viewport(0, 0, ready.pendingSize, ready.pendingSize);
+    gl.uniform1f(uniforms.texelSize, 1 / Math.max(ready.pendingSize, 1));
   }
   ready.pendingSize = null;
 
@@ -180,19 +178,16 @@ const render = (ready: ReadyState) => {
   const sinA = Math.sin(lightAngle);
   const cosA = Math.cos(lightAngle);
 
-  gl.useProgram(program);
   gl.uniform2f(uniforms.lensCenter, target.centerX, 1 - target.centerY);
   gl.uniform1f(uniforms.lensSize, target.lensSize);
   gl.uniform1f(uniforms.bezelWidth, LENS_BASE_BEZEL * sizeRatio);
   gl.uniform1f(uniforms.zoom, LENS_BASE_ZOOM * Math.sqrt(sizeRatio));
-  gl.uniform1f(uniforms.refraction, LENS_REFRACTION);
   gl.uniform1f(uniforms.press, press);
   gl.uniform2f(
     uniforms.shadowDir,
     cosA * BASE_SHADOW_X + sinA * BASE_SHADOW_Y,
     -sinA * BASE_SHADOW_X + cosA * BASE_SHADOW_Y,
   );
-  gl.uniform1f(uniforms.texelSize, 1 / Math.max(canvas.width, 1));
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 };
 
@@ -296,7 +291,6 @@ const initialize = async (message: InitMessage) => {
     lensSize: getUniform({ gl, program, name: "uLensSize" }),
     bezelWidth: getUniform({ gl, program, name: "uBezelWidth" }),
     zoom: getUniform({ gl, program, name: "uZoom" }),
-    refraction: getUniform({ gl, program, name: "uRefraction" }),
     press: getUniform({ gl, program, name: "uPress" }),
     shadowDir: getUniform({ gl, program, name: "uShadowDir" }),
     texelSize: getUniform({ gl, program, name: "uTexelSize" }),
@@ -305,11 +299,11 @@ const initialize = async (message: InitMessage) => {
   if (state.kind !== "initializing") return;
 
   gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.uniform1f(uniforms.texelSize, 1 / Math.max(canvas.width, 1));
   state = {
     kind: "ready",
     canvas,
     gl,
-    program,
     uniforms,
     target: state.target,
     press: state.target.lifted ? 1 : 0,

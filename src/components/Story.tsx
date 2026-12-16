@@ -94,13 +94,19 @@ export const Story = () => {
     };
   };
 
-  const scrollOffset = createMemo(() => {
+  const storyPosition = createMemo(() => {
     const current = layout();
     if (!current || current.lineOffsets.length === 0) return 0;
-    const pos = positionFromScroll({
+    return positionFromScroll({
       scrollY: viewport().scrollY,
       scrollRange: current.scrollRange,
     });
+  });
+
+  const scrollOffset = createMemo(() => {
+    const current = layout();
+    if (!current || current.lineOffsets.length === 0) return 0;
+    const pos = storyPosition();
     const from = Math.floor(pos);
     const to = Math.ceil(pos);
     const { lineOffsets } = current;
@@ -125,6 +131,8 @@ export const Story = () => {
     });
   };
 
+  createEffect(() => Math.round(storyPosition()), syncHash, { defer: true });
+
   createEffect(
     () => storyScrollTarget(),
     (targetId) => {
@@ -137,32 +145,17 @@ export const Story = () => {
   onSettled(() => {
     const root = document.documentElement;
     const visualViewport = window.visualViewport;
+    const controller = new AbortController();
+    const { signal } = controller;
     history.scrollRestoration = "manual";
+
+    const syncViewport = () => {
+      setViewport(sampleViewport());
+    };
 
     const syncLayout = () => {
       setLayout(layoutFromDom());
-      setViewport(sampleViewport());
-    };
-
-    const handleScroll = () => {
-      const sample = sampleViewport();
-      setViewport(sample);
-
-      const current = layout();
-      if (current) {
-        syncHash(
-          Math.round(
-            positionFromScroll({
-              scrollY: sample.scrollY,
-              scrollRange: current.scrollRange,
-            }),
-          ),
-        );
-      }
-    };
-
-    const handleViewportChange = () => {
-      setViewport(sampleViewport());
+      syncViewport();
     };
 
     const handleHashChange = () => {
@@ -179,14 +172,14 @@ export const Story = () => {
 
     setLayout(initialLayout);
     window.scrollTo({ top: initialTop, behavior: "auto" });
-    setViewport(sampleViewport());
+    syncViewport();
 
     const readyFrame = requestAnimationFrame(() => setReady(true));
 
-    window.addEventListener("scroll", handleScroll, { passive: true });
-    window.addEventListener("hashchange", handleHashChange);
-    visualViewport?.addEventListener("resize", handleViewportChange);
-    visualViewport?.addEventListener("scroll", handleViewportChange);
+    window.addEventListener("scroll", syncViewport, { passive: true, signal });
+    window.addEventListener("hashchange", handleHashChange, { signal });
+    visualViewport?.addEventListener("resize", syncViewport, { signal });
+    visualViewport?.addEventListener("scroll", syncViewport, { signal });
 
     const observer = new ResizeObserver(syncLayout);
     if (scrollViewport) observer.observe(scrollViewport);
@@ -195,10 +188,7 @@ export const Story = () => {
 
     return () => {
       cancelAnimationFrame(readyFrame);
-      window.removeEventListener("scroll", handleScroll);
-      window.removeEventListener("hashchange", handleHashChange);
-      visualViewport?.removeEventListener("resize", handleViewportChange);
-      visualViewport?.removeEventListener("scroll", handleViewportChange);
+      controller.abort();
       observer.disconnect();
     };
   });

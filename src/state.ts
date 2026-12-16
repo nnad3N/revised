@@ -1,7 +1,7 @@
 import { createSignal, createStore } from "solid-js";
 
-export const LENS_SIZE = 0.2;
-export const LENS_INITIAL_CENTER = 1 - LENS_SIZE / 2 - 0.03;
+const LENS_SIZE = 0.2;
+const LENS_INITIAL_CENTER = 1 - LENS_SIZE / 2 - 0.03;
 
 export const STORY_LINE_IDS = [
   "one",
@@ -49,9 +49,11 @@ export const resetAllLenses = () => {
   });
 };
 
-export const [storyScrollTarget, setStoryScrollTarget] = createSignal<StoryLineId | null>(null, {
+const [readStoryScrollTarget, setStoryScrollTarget] = createSignal<StoryLineId | null>(null, {
   equals: false,
 });
+
+export const storyScrollTarget = readStoryScrollTarget;
 
 export const scrollToStoryLine = (id: StoryLineId) => {
   setStoryScrollTarget(id);

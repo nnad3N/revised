@@ -1,31 +1,31 @@
 import LensWorker from "../workers/lens.worker?worker";
+import type { LensMessage, LensTarget } from "../workers/lens.worker";
 
 const MAX_DPR = 1.5;
 const KEYBOARD_NUDGE_DURATION = 1 / 40;
 const KEYBOARD_MAX_FRAME_DURATION = 1 / 20;
-
-export type LensRenderTarget = {
-  centerX: number;
-  centerY: number;
-  lensSize: number;
-  lifted: boolean;
-  lit: boolean;
-};
 
 export const clamp = (value: number, { min, max }: { min: number; max: number }) =>
   Math.min(Math.max(value, min), max);
 
 type KeyboardAction = "move-up" | "move-down" | "move-left" | "move-right" | "grow" | "shrink";
 
-const keyboardActionFromEvent = (event: KeyboardEvent): KeyboardAction | null => {
-  if (event.key === "ArrowUp") return "move-up";
-  if (event.key === "ArrowDown") return "move-down";
-  if (event.key === "ArrowLeft") return "move-left";
-  if (event.key === "ArrowRight") return "move-right";
-  if (event.key === "+" || event.code === "NumpadAdd") return "grow";
-  if (event.key === "-" || event.code === "NumpadSubtract") return "shrink";
-  return null;
+const KEY_ACTIONS: Partial<Record<string, KeyboardAction>> = {
+  ArrowUp: "move-up",
+  ArrowDown: "move-down",
+  ArrowLeft: "move-left",
+  ArrowRight: "move-right",
+  "+": "grow",
+  "-": "shrink",
 };
+
+const CODE_ACTIONS: Partial<Record<string, KeyboardAction>> = {
+  NumpadAdd: "grow",
+  NumpadSubtract: "shrink",
+};
+
+const keyboardActionFromEvent = (event: KeyboardEvent): KeyboardAction | null =>
+  KEY_ACTIONS[event.key] ?? CODE_ACTIONS[event.code] ?? null;
 
 export const createKeyboardController = ({
   onStep,
@@ -123,10 +123,17 @@ export const createLensWorker = ({
   root: HTMLElement;
   canvas: HTMLCanvasElement;
   textureSrc: string;
-  initialTarget: LensRenderTarget;
+  initialTarget: LensTarget;
   onReady: () => void;
 }) => {
   const worker = new LensWorker();
+  const post = (message: LensMessage, transfer?: Transferable[]) => {
+    if (transfer) {
+      worker.postMessage(message, transfer);
+    } else {
+      worker.postMessage(message);
+    }
+  };
 
   const canvasSize = () =>
     Math.max(1, Math.round(root.clientWidth * Math.min(window.devicePixelRatio || 1, MAX_DPR)));
@@ -137,7 +144,7 @@ export const createLensWorker = ({
   worker.addEventListener("message", handleMessage);
 
   const offscreen = canvas.transferControlToOffscreen();
-  worker.postMessage(
+  post(
     {
       type: "init",
       canvas: offscreen,
@@ -149,13 +156,13 @@ export const createLensWorker = ({
   );
 
   const resizeObserver = new ResizeObserver(() => {
-    worker.postMessage({ type: "resize", size: canvasSize() });
+    post({ type: "resize", size: canvasSize() });
   });
   resizeObserver.observe(root);
 
   return {
-    setState: (target: LensRenderTarget) => {
-      worker.postMessage({ type: "state", ...target });
+    setState: (target: LensTarget) => {
+      post({ type: "state", ...target });
     },
     dispose: () => {
       resizeObserver.disconnect();

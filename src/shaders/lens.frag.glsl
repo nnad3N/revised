@@ -5,10 +5,11 @@ uniform vec2 uLensCenter;
 uniform float uLensSize;
 uniform float uBezelWidth;
 uniform float uZoom;
-uniform float uRefraction;
 uniform float uPress;
 uniform vec2 uShadowDir;
 uniform float uTexelSize;
+
+const float REFRACTION = 0.01;
 
 varying vec2 vUv;
 
@@ -64,7 +65,7 @@ void main() {
         bevelDepth
       ));
   float activeZoom = uZoom + lift * 0.08;
-  float activeRefraction = uRefraction * (1.0 + lift * 0.32);
+  float activeRefraction = REFRACTION * (1.0 + lift * 0.32);
   float refractionBevel = bevel * smoothstep(0.0, uBezelWidth * 0.3, bevelDepth);
 
   vec2 magnifiedUv = uLensCenter + point / activeZoom;

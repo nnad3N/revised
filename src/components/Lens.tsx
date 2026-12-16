@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, onSettled } from "solid-js";
 import { type LensId, type LensState, lensStore, setLensStore } from "../state";
 import { clamp, createKeyboardController, createLensWorker } from "./lensRuntime";
+import styles from "./Lens.module.css";
 
 const LENS_SIZE_MIN = 0.1;
 const LENS_SIZE_MAX = 0.4;
@@ -342,7 +343,7 @@ export const Lens = (props: LensProps) => {
 
   return (
     <div
-      class="absolute inset-0 touch-pan-y data-grabbed:cursor-none data-grabbed:touch-none"
+      class={styles.root}
       data-grabbed={lens().grabbed ? "" : undefined}
       onPointerEnter={(event) => {
         if (event.pointerType === "touch") return;
@@ -356,7 +357,7 @@ export const Lens = (props: LensProps) => {
       }}
     >
       <canvas
-        class="pointer-events-none absolute inset-0 size-full opacity-0 transition-opacity duration-400 ease-[ease] data-ready:opacity-100"
+        class={styles.canvas}
         data-ready={lens().ready ? "" : undefined}
         aria-hidden="true"
         ref={(el) => {
@@ -364,7 +365,7 @@ export const Lens = (props: LensProps) => {
         }}
       />
       <button
-        class="absolute top-(--lens-y) left-(--lens-x) size-(--lens-size) -translate-x-1/2 -translate-y-1/2 cursor-grab touch-none rounded-full transition-transform duration-200 outline-none data-grabbed:cursor-none data-lifted:scale-[1.035]"
+        class={styles.handle}
         style={{
           "--lens-x": `${lens().center.x * 100}%`,
           "--lens-y": `${lens().center.y * 100}%`,

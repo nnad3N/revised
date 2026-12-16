@@ -38,11 +38,27 @@ const ogImageUrl = new URL(ogImage.src, Astro.site);
     <meta property="og:image:width" content={ogImage.options.width?.toString()} />
     <meta property="og:image:height" content={ogImage.options.height?.toString()} />
   </head>
-  <body class="bg-paper font-serif font-medium text-light-tx-2">
-    <Nav client:load class="sticky top-0 z-50 lg:hidden" />
-    <main class="mx-auto grid w-full max-w-screen-2xl grid-cols-1 lg:grid-cols-2 lg:justify-between lg:px-5">
+  <body>
+    <Nav client:load variant="mobile" />
+    <main>
       <Story client:load />
       <VisualSequence />
     </main>
   </body>
 </html>
+
+<style>
+  main {
+    margin-inline: auto;
+    display: grid;
+    width: 100%;
+    max-width: 96rem;
+    grid-template-columns: repeat(1, minmax(0, 1fr));
+
+    @media (min-width: 64rem) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      justify-content: space-between;
+      padding-inline: 1.25rem;
+    }
+  }
+</style>

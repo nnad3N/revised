@@ -1,32 +1,17 @@
-import { omit } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { resetAllLenses, scrollToStoryLine } from "../state";
+import styles from "./Nav.module.css";
 
 type NavProps = {
-  class?: string;
+  variant: "mobile" | "desktop";
 };
 
-const NavLink = (props: JSX.AnchorHTMLAttributes<HTMLAnchorElement>) => {
-  const rest = omit(props, "class");
-
-  return (
-    <a
-      class={[
-        "transition-colors duration-300 hover:text-black focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-black",
-        props.class,
-      ]}
-      {...rest}
-    />
-  );
-};
+const NavLink = (props: JSX.AnchorHTMLAttributes<HTMLAnchorElement>) => (
+  <a class={styles.link} {...props} />
+);
 
 export const Nav = (props: NavProps) => (
-  <nav
-    class={[
-      "flex h-15 items-center justify-start gap-5 bg-linear-to-b from-paper from-75% to-transparent text-sm text-light-tx-2 max-lg:px-5",
-      props.class,
-    ]}
-  >
+  <nav class={styles.nav} data-variant={props.variant}>
     <NavLink
       href="#one"
       onClick={(event) => {

@@ -1,0 +1,182 @@
+/*
+ * iOS 26 WebKit (`LocalFrameView::fixedContainerEdges`) spawns a native translucent
+ * `WKColorExtensionView` for fixed bottom elements whose height is <= 1.05x viewport,
+ * which sweeps across the screen in iOS Chrome when the bottom toolbar expands on scroll-up.
+ * Sizing the fixed grid to `110lvh` (> 1.05x viewport) with `align-content: end` opts out
+ * of edge sampling while keeping native scrolling and toolbar behavior.
+ */
+.root {
+  pointer-events: none;
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 20;
+  display: grid;
+  height: 110lvh;
+  grid-template-rows: 4rem 15rem;
+  align-content: end;
+  font-size: 1.125rem;
+  line-height: calc(1.75 / 1.125);
+
+  @media (min-width: 64rem) {
+    pointer-events: auto;
+    position: sticky;
+    inset-inline: auto;
+    top: 0;
+    bottom: auto;
+    height: 100vh;
+    width: 100%;
+    grid-template-rows: repeat(1, minmax(0, 1fr));
+    align-content: normal;
+    background-color: var(--color-paper);
+  }
+}
+
+.viewportProbe {
+  pointer-events: none;
+  visibility: hidden;
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: 100lvh;
+  width: 0;
+}
+
+.topFade {
+  pointer-events: none;
+  grid-column-start: 1;
+  grid-row-start: 1;
+  background: linear-gradient(to bottom, transparent, var(--color-paper));
+
+  &[data-ready] {
+    transition: opacity 300ms ease-in-out;
+  }
+
+  &[data-end] {
+    opacity: 0;
+  }
+
+  @media (min-width: 64rem) {
+    display: none;
+  }
+}
+
+.section {
+  pointer-events: auto;
+  position: relative;
+  z-index: 40;
+  grid-column-start: 1;
+  grid-row-start: 2;
+  height: 100%;
+  --story-mask-center: calc(2rem + 0.5lh);
+
+  @media (width < 64rem) {
+    background-color: var(--color-paper);
+  }
+
+  @media (min-width: 64rem) {
+    grid-row-start: 1;
+    padding-right: 1.25rem;
+    --story-mask-center: 50%;
+  }
+}
+
+.mask {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  --story-core-half-height: 6rem;
+  --story-falloff-half-height: 33%;
+  --story-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgb(from var(--color-black) r g b / 0.5),
+    var(--color-black) var(--story-mask-center),
+    rgb(from var(--color-black) r g b / 0.5) calc(var(--story-mask-center) + 10rem),
+    transparent 100%
+  );
+  -webkit-mask-image: var(--story-mask-image);
+  mask-image: var(--story-mask-image);
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+
+  @media (min-width: 64rem) {
+    --story-mask-image: linear-gradient(
+      to bottom,
+      transparent 0%,
+      transparent calc(var(--story-mask-center) - var(--story-falloff-half-height)),
+      rgb(from var(--color-black) r g b / 0.4)
+        calc(var(--story-mask-center) - var(--story-core-half-height)),
+      var(--color-black) var(--story-mask-center),
+      rgb(from var(--color-black) r g b / 0.4)
+        calc(var(--story-mask-center) + var(--story-core-half-height)),
+      transparent calc(var(--story-mask-center) + var(--story-falloff-half-height)),
+      transparent 100%
+    );
+  }
+}
+
+.track {
+  position: absolute;
+  top: var(--story-mask-center);
+  margin-top: -0.5lh;
+  width: 100%;
+  translate: 0 var(--story-scroll-offset);
+  color: var(--color-light-tx-2);
+
+  @media (width < 64rem) {
+    padding-inline: 1.25rem;
+  }
+}
+
+.line {
+  text-wrap: balance;
+
+  &[data-spaced] {
+    margin-top: 1.75rem;
+  }
+
+  @media (min-width: 64rem) {
+    white-space: nowrap;
+
+    &[data-spaced] {
+      margin-top: 2.25rem;
+    }
+  }
+}
+
+.contact {
+  pointer-events: none;
+  position: absolute;
+  inset-inline: 0;
+  top: var(--story-contact-top);
+  z-index: 50;
+  translate: 0 var(--story-scroll-offset);
+  color: var(--color-light-tx-2);
+  opacity: 0;
+
+  @media (width < 64rem) {
+    padding-inline: 1.25rem;
+  }
+
+  &[data-ready] {
+    transition: opacity 300ms ease-in-out;
+  }
+
+  &[data-end] {
+    pointer-events: auto;
+    opacity: 1;
+  }
+}
+
+.contactLink {
+  color: inherit;
+  text-decoration: none;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-black);
+    outline-offset: 4px;
+  }
+}

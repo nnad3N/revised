@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, onSettled } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Nav } from "./Nav";
 import { STORY_LINE_IDS, storyScrollTarget } from "../state";
-import "./story.css";
+import styles from "./Story.module.css";
 
 const LAST_INDEX = STORY_LINE_IDS.length - 1;
 
@@ -62,7 +62,7 @@ type StoryLineProps = {
 };
 
 const StoryLine = (props: StoryLineProps) => (
-  <p class={["text-balance lg:whitespace-nowrap", { "mt-7 lg:mt-9": Boolean(props.spaced) }]}>
+  <p class={styles.line} data-spaced={props.spaced ? "" : undefined}>
     {props.children}
   </p>
 );
@@ -204,32 +204,25 @@ export const Story = () => {
   });
 
   return (
-    /*
-     * iOS 26 WebKit (`LocalFrameView::fixedContainerEdges`) spawns a native translucent
-     * `WKColorExtensionView` for fixed bottom elements whose height is <= 1.05x viewport,
-     * which sweeps across the screen in iOS Chrome when the bottom toolbar expands on scroll-up.
-     * Sizing the fixed grid to `110lvh` (> 1.05x viewport) with `content-end` opts out of
-     * edge sampling while keeping native scrolling and toolbar behavior.
-     */
-    <div class="pointer-events-none fixed inset-x-0 bottom-0 z-20 grid h-[110lvh] grid-rows-[4rem_15rem] content-end text-lg lg:pointer-events-auto lg:sticky lg:inset-x-auto lg:top-0 lg:bottom-auto lg:h-screen lg:w-full lg:grid-rows-1 lg:content-normal lg:bg-paper">
+    <div class={styles.root}>
       <div
-        class="pointer-events-none invisible fixed top-0 left-0 h-lvh w-0"
+        class={styles.viewportProbe}
         aria-hidden="true"
         ref={(el) => {
           scrollViewport = el;
         }}
       />
-      <Nav class="relative z-50 col-start-1 row-start-1 max-lg:hidden" />
+      <Nav variant="desktop" />
       <div
-        class="pointer-events-none col-start-1 row-start-1 bg-linear-to-b from-transparent to-paper data-end:opacity-0 data-ready:transition-opacity data-ready:duration-300 data-ready:ease-in-out lg:hidden"
+        class={styles.topFade}
         data-ready={ready() ? "" : undefined}
         data-end={atEnd() ? "" : undefined}
         aria-hidden="true"
       />
-      <section class="pointer-events-auto relative z-40 col-start-1 row-start-2 h-full [--story-mask-center:calc(2rem+0.5lh)] max-lg:bg-paper lg:row-start-1 lg:pr-5 lg:[--story-mask-center:50%]">
-        <div class="_story-mask relative h-full overflow-hidden">
+      <section class={styles.section}>
+        <div class={styles.mask}>
           <div
-            class="absolute top-(--story-mask-center) mt-[-0.5lh] w-full translate-y-(--story-scroll-offset) text-light-tx-2 max-lg:px-5"
+            class={styles.track}
             style={{ "--story-scroll-offset": `${scrollOffset()}px` }}
             ref={(el) => {
               storyTrack = el;
@@ -252,7 +245,7 @@ export const Story = () => {
           </div>
         </div>
         <p
-          class="pointer-events-none absolute inset-x-0 top-(--story-contact-top) z-50 translate-y-(--story-scroll-offset) text-light-tx-2 opacity-0 data-end:pointer-events-auto data-end:opacity-100 data-ready:transition-opacity data-ready:duration-300 data-ready:ease-in-out max-lg:px-5"
+          class={styles.contact}
           style={{
             "--story-contact-top": `${layout()?.contactTop ?? 0}px`,
             "--story-scroll-offset": `${scrollOffset()}px`,
@@ -262,7 +255,7 @@ export const Story = () => {
           aria-hidden={atEnd() ? undefined : "true"}
         >
           <a
-            class="text-inherit no-underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-black"
+            class={styles.contactLink}
             href="mailto:contact@revised.pl"
             tabindex={atEnd() ? undefined : -1}
           >

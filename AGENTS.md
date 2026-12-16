@@ -2,7 +2,7 @@
 
 ## Stack & Verify
 
-- Astro shell + Solid 2.0 islands (`solid-js`, `@solidjs/web`), Tailwind v4, `nub`, `oxfmt`.
+- Astro shell + Solid 2.0 islands (`solid-js`, `@solidjs/web`), native CSS (scoped `<style>` + CSS Modules), `nub`, `oxfmt`.
 - Configs as `.ts` (`astro.config.ts`, `oxfmt.config.ts`) -> type-checked by `tsc`.
 - Push rules to lowest layer: types > formatter > prose -> compiler catches bugs, less doc bloat.
 - After code/style edit -> run `nub run format`, `nub run typecheck`, `nub run check`.
@@ -33,9 +33,9 @@
 
 ## Styling
 
-- Tailwind utilities for normal layout/style; raw CSS only for complex masks/gradients, prefixed with `_`.
-- UI state via `data-*` + Tailwind data variants -> never toggle style classes from JS.
-- JS-computed numbers -> CSS custom props consumed by Tailwind utilities (`top-(--foo)`).
+- Native CSS: design tokens & minimal reset in `global.css`, scoped `<style>` in `.astro`, co-located `.module.css` for `.tsx` islands (using native CSS nesting).
+- UI state via `data-*` + `&[data-*]` selectors -> never toggle style classes from JS.
+- JS-computed numbers -> inline CSS custom props consumed by CSS (`top: var(--foo)`).
 
 ## Real-Time / WebGL
 
